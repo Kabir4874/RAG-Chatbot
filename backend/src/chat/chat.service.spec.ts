@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ChatService } from './chat.service';
 
@@ -6,7 +7,13 @@ describe('ChatService', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [ChatService],
+      providers: [
+        ChatService,
+        {
+          provide: ConfigService,
+          useValue: { get: () => 'mock-value' },
+        },
+      ],
     }).compile();
 
     service = module.get<ChatService>(ChatService);

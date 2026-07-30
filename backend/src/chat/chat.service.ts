@@ -5,7 +5,7 @@ import { OllamaEmbeddings } from '@langchain/ollama';
 import { ChatOpenAI } from '@langchain/openai';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IngestBodyDto } from './dto/ingest.dto';
+import { IngestBodyDto, IngestResult } from './dto/ingest.dto';
 import { loadPdfAsDocuments } from './helper/pdf.loader';
 
 @Injectable()
@@ -14,7 +14,7 @@ export class ChatService {
   private embeddings!: OllamaEmbeddings;
   private vectorStore!: MemoryVectorStore;
   constructor(private readonly configService: ConfigService) {}
-  async init(): Promise<void> {
+  init(): void {
     this.llm = new ChatOpenAI({
       model: 'deepseek/deepseek-r1:free',
       apiKey: this.configService.get<string>('OPENROUTER_API_KEY'),
@@ -28,16 +28,25 @@ export class ChatService {
       baseUrl: 'http://127.0.0.1:11434',
     });
 
-    //vector store
-    this.vectorStore = await MemoryVectorStore.fromTexts(
+    //vector store (non-blocking so server startup is instant)
+    MemoryVectorStore.fromTexts(
       ['Welcome to RAG Chatbot service!'],
       [{ id: 1 }],
       this.embeddings,
-    );
+    )
+      .then((vs) => {
+        this.vectorStore = vs;
+      })
+      .catch((err) => {
+        console.warn(
+          'Warning: Vector store initialization deferred (Ollama embedding service offline):',
+          (err as Error).message,
+        );
+      });
   }
 
-  async ingest(body: IngestBodyDto) {
-    const textDocs: Document[] = (body.docs || []).map((d) => {
+  async ingest(body: IngestBodyDto): Promise<IngestResult> {
+    const textDocs: Document[] = (body?.docs || []).map((d) => {
       const meta: Record<string, unknown> = d.meta ? { ...d.meta } : {};
       meta.source = typeof meta.source === 'string' ? meta.source : 'inline';
       return new Document({
@@ -47,7 +56,7 @@ export class ChatService {
     });
 
     const pdfDocs: Document[] = [];
-    for (const p of body.pdfPaths || []) {
+    for (const p of body?.pdfPaths || []) {
       const docs = await loadPdfAsDocuments(p);
       pdfDocs.push(...docs);
     }
@@ -77,7 +86,7 @@ export class ChatService {
       message: 'Documents ingested',
       chunksAdded: splitDocs.length,
       documentsProcessed: allDocs.length,
-      pdfsProcessed: (body.pdfPaths || []).length,
+      pdfsProcessed: (body?.pdfPaths || []).length,
     };
   }
 }
